@@ -57,8 +57,8 @@ set(SDL_STATIC OFF CACHE BOOL "" FORCE)
 set(SDL_TEST   OFF CACHE BOOL "" FORCE)
 set(SDL_TESTS  OFF CACHE BOOL "" FORCE)
 add_subdirectory("${SDL_DIR}" "${PROJECT_ROOT}/build/sdl")
-add_subdirectory(/home/coder/projects/sdl3_clay_android_test/dependencies/SDL_ttf "${PROJECT_ROOT}/build/SDL_ttf" )
-add_subdirectory(/home/coder/projects/sdl3_clay_android_test/dependencies/SDL_image "${PROJECT_ROOT}/build/SDL_image" )
+#add_subdirectory(/home/coder/projects/sdl3_clay_android_test/dependencies/SDL_ttf "${PROJECT_ROOT}/build/SDL_ttf" )
+#add_subdirectory(/home/coder/projects/sdl3_clay_android_test/dependencies/SDL_image "${PROJECT_ROOT}/build/SDL_image" )
 
 #-----------------------------------------------------------------#
 
@@ -75,8 +75,6 @@ target_include_directories(main PRIVATE
 
 target_link_libraries(main PRIVATE
     SDL3::SDL3
-    SDL3_ttf::SDL3_ttf
-	SDL3_image::SDL3_image
     android
     log
 )
