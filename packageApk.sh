@@ -19,6 +19,8 @@ mkdir -p "$PROJECT_ROOT/apk/lib/$ANDROID_ABI"
 
 cp "$PROJECT_ROOT/build/libmain.so"     "$PROJECT_ROOT/apk/lib/$ANDROID_ABI/"
 cp "$PROJECT_ROOT/build/sdl/libSDL3.so" "$PROJECT_ROOT/apk/lib/$ANDROID_ABI/libSDL3.so"
+cp "$PROJECT_ROOT/build/SDL_image/libSDL3_image.so" "$PROJECT_ROOT/apk/lib/$ANDROID_ABI/libSDL3_image.so"
+cp "$PROJECT_ROOT/build/SDL_ttf/libSDL3_ttf.so" "$PROJECT_ROOT/apk/lib/$ANDROID_ABI/libSDL3_ttf.so"
 
 # ---- classes.dex: reuse cache if --cachedJava and cache exists ----
 if [[ "${CACHED_JAVA:-0}" == "1" && -f "$DEX_CACHE" ]]; then

@@ -1,166 +1,234 @@
-/*
-  Copyright (C) 1997-2026 Sam Lantinga <slouken@libsdl.org>
-
-  This software is provided 'as-is', without any express or implied
-  warranty.  In no event will the authors be held liable for any damages
-  arising from the use of this software.
-
-  Permission is granted to anyone to use this software for any purpose,
-  including commercial applications, and to alter it and redistribute it
-  freely.
-*/
-/* Simple program:  Move N sprites around on the screen as fast as possible */
-
-#include <SDL3/SDL.h>
+#define SDL_MAIN_USE_CALLBACKS
 #include <SDL3/SDL_main.h>
+#include <SDL3/SDL.h>
+#include </home/coder/projects/sdl3_clay_android_test/dependencies/SDL_ttf/include/SDL3_ttf/SDL_ttf.h>
 
-#ifdef SDL_PLATFORM_EMSCRIPTEN
-#include <emscripten/emscripten.h>
-#endif
+#define CLAY_IMPLEMENTATION
+#include "/home/coder/projects/sdl3_clay_android_test/dependencies/clay/clay.h"
 
-#include "/home/coder/projects/sdl3_clay_android_test/dependencies/SDL3-3.4.22/test/icon.h"
+#include <stdio.h>
 
-#define WINDOW_WIDTH  640
-#define WINDOW_HEIGHT 480
-#define NUM_SPRITES   100
-#define MAX_SPEED     1
+#include "/home/coder/projects/sdl3_clay_android_test/dependencies/clay/renderers/SDL3/clay_renderer_SDL3.c"
+#include "/home/coder/projects/sdl3_clay_android_test/dependencies/clay/examples/shared-layouts/clay-video-demo.c"
 
-static SDL_Texture *sprite;
-static SDL_FRect positions[NUM_SPRITES];
-static SDL_FRect velocities[NUM_SPRITES];
-static int sprite_w, sprite_h;
+static const Uint32 FONT_ID = 0;
 
-static SDL_Renderer *renderer;
-static int done;
+static const Clay_Color COLOR_ORANGE    = (Clay_Color) {225, 138, 50, 255};
+static const Clay_Color COLOR_BLUE      = (Clay_Color) {111, 173, 162, 255};
+static const Clay_Color COLOR_LIGHT     = (Clay_Color) {224, 215, 210, 255};
 
-static SDL_Texture *CreateTexture(SDL_Renderer *r, unsigned char *data, unsigned int len, int *w, int *h)
+typedef struct app_state {
+    SDL_Window *window;
+    Clay_SDL3RendererData rendererData;
+    ClayVideoDemo_Data demoData;
+} AppState;
+
+SDL_Texture *sample_image;
+bool show_demo = true;
+
+static inline Clay_Dimensions SDL_MeasureText(Clay_StringSlice text, Clay_TextElementConfig *config, void *userData)
 {
-    SDL_Texture *texture = NULL;
-    SDL_Surface *surface;
-    SDL_IOStream *src = SDL_IOFromConstMem(data, len);
-    if (src) {
-        surface = SDL_LoadPNG_IO(src, true);
-        if (surface) {
-            /* Treat white as transparent */
-            SDL_SetSurfaceColorKey(surface, true, SDL_MapSurfaceRGB(surface, 255, 255, 255));
+    TTF_Font **fonts = userData;
+    TTF_Font *font = fonts[config->fontId];
+    int width, height;
 
-            texture = SDL_CreateTextureFromSurface(r, surface);
-            *w = surface->w;
-            *h = surface->h;
-            SDL_DestroySurface(surface);
-        }
+    TTF_SetFontSize(font, config->fontSize);
+    if (!TTF_GetStringSize(font, text.chars, text.length, &width, &height)) {
+        SDL_LogError(SDL_LOG_CATEGORY_ERROR, "Failed to measure text: %s", SDL_GetError());
     }
-    return texture;
+
+    return (Clay_Dimensions) { (float) width, (float) height };
 }
 
-static void MoveSprites(void)
-{
-    int i;
-    int window_w = WINDOW_WIDTH;
-    int window_h = WINDOW_HEIGHT;
-    SDL_FRect *position, *velocity;
-
-    /* Draw a gray background */
-    SDL_SetRenderDrawColor(renderer, 0xA0, 0xA0, 0xA0, 0xFF);
-    SDL_RenderClear(renderer);
-
-    /* Move the sprite, bounce at the wall, and draw */
-    for (i = 0; i < NUM_SPRITES; ++i) {
-        position = &positions[i];
-        velocity = &velocities[i];
-        position->x += velocity->x;
-        if ((position->x < 0) || (position->x >= (window_w - sprite_w))) {
-            velocity->x = -velocity->x;
-            position->x += velocity->x;
-        }
-        position->y += velocity->y;
-        if ((position->y < 0) || (position->y >= (window_h - sprite_h))) {
-            velocity->y = -velocity->y;
-            position->y += velocity->y;
-        }
-
-        /* Blit the sprite onto the screen */
-        SDL_RenderTexture(renderer, sprite, NULL, position);
-    }
-
-    /* Update the screen! */
-    SDL_RenderPresent(renderer);
+void HandleClayErrors(Clay_ErrorData errorData) {
+    printf("%s", errorData.errorText.chars);
 }
 
-static void loop(void)
-{
-    SDL_Event event;
 
-    /* Check for events */
-    while (SDL_PollEvent(&event)) {
-        if (event.type == SDL_EVENT_QUIT ||
-            (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_ESCAPE)) {
-            done = 1;
+Clay_RenderCommandArray ClayImageSample_CreateLayout() {
+    Clay_BeginLayout();
+
+    Clay_Sizing layoutExpand = {
+        .width = CLAY_SIZING_GROW(0),
+        .height = CLAY_SIZING_GROW(0)
+    };
+
+    CLAY(CLAY_ID("OuterContainer"), {
+        .layout = {
+            .layoutDirection = CLAY_TOP_TO_BOTTOM,
+            .sizing = layoutExpand,
+            .padding = CLAY_PADDING_ALL(16),
+            .childGap = 16
         }
+    }) {
+        CLAY(CLAY_ID("SampleImage"), {
+            .layout = {
+                .sizing = layoutExpand
+            },
+            .aspectRatio = { 23.0 / 42.0 },
+            .image = {
+                .imageData = sample_image,
+            }
+        });
     }
-    MoveSprites();
-#ifdef SDL_PLATFORM_EMSCRIPTEN
-    if (done) {
-        emscripten_cancel_main_loop();
-    }
-#endif
+
+    return Clay_EndLayout(0.01);
 }
 
-int main(int argc, char *argv[])
+
+SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[])
 {
-    SDL_Window *window = NULL;
-    int return_code = -1;
-    int i;
+    (void) argc;
+    (void) argv;
 
-    if (argc > 1) {
-        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "USAGE: %s", argv[0]);
-        return_code = 1;
-        goto quit;
+    if (!TTF_Init()) {
+        return SDL_APP_FAILURE;
     }
 
-    if (!SDL_CreateWindowAndRenderer("testspriteminimal", WINDOW_WIDTH, WINDOW_HEIGHT, SDL_WINDOW_RESIZABLE, &window, &renderer)) {
-        return_code = 2;
-        goto quit;
+    AppState *state = SDL_calloc(1, sizeof(AppState));
+    if (!state) {
+        return SDL_APP_FAILURE;
+    }
+    *appstate = state;
+
+    if (!SDL_CreateWindowAndRenderer("Clay Demo", 640, 480, 0, &state->window, &state->rendererData.renderer)) {
+        SDL_LogError(SDL_LOG_CATEGORY_ERROR, "Failed to create window and renderer: %s", SDL_GetError());
+        return SDL_APP_FAILURE;
+    }
+    SDL_SetWindowResizable(state->window, true);
+
+    state->rendererData.textEngine = TTF_CreateRendererTextEngine(state->rendererData.renderer);
+    if (!state->rendererData.textEngine) {
+        SDL_LogError(SDL_LOG_CATEGORY_ERROR, "Failed to create text engine from renderer: %s", SDL_GetError());
+        return SDL_APP_FAILURE;
     }
 
-    SDL_SetRenderLogicalPresentation(renderer, WINDOW_WIDTH, WINDOW_HEIGHT, SDL_LOGICAL_PRESENTATION_LETTERBOX);
-
-    sprite = CreateTexture(renderer, icon_png, icon_png_len, &sprite_w, &sprite_h);
-
-    if (!sprite) {
-        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Couldn't create texture (%s)", SDL_GetError());
-        return_code = 3;
-        goto quit;
+    state->rendererData.fonts = SDL_calloc(1, sizeof(TTF_Font *));
+    if (!state->rendererData.fonts) {
+        SDL_LogError(SDL_LOG_CATEGORY_ERROR, "Failed to allocate memory for the font array: %s", SDL_GetError());
+        return SDL_APP_FAILURE;
     }
 
-    /* Initialize the sprite positions */
-    for (i = 0; i < NUM_SPRITES; ++i) {
-        positions[i].x = (float)SDL_rand(WINDOW_WIDTH - sprite_w);
-        positions[i].y = (float)SDL_rand(WINDOW_HEIGHT - sprite_h);
-        positions[i].w = (float)sprite_w;
-        positions[i].h = (float)sprite_h;
-        velocities[i].x = 0.0f;
-        velocities[i].y = 0.0f;
-        while (velocities[i].x == 0.f && velocities[i].y == 0.f) {
-            velocities[i].x = (float)(SDL_rand(MAX_SPEED * 2 + 1) - MAX_SPEED);
-            velocities[i].y = (float)(SDL_rand(MAX_SPEED * 2 + 1) - MAX_SPEED);
+    TTF_Font *font = TTF_OpenFont("resources/Roboto-Regular.ttf", 24);
+    if (!font) {
+        SDL_LogError(SDL_LOG_CATEGORY_ERROR, "Failed to load font: %s", SDL_GetError());
+        return SDL_APP_FAILURE;
+    }
+
+    state->rendererData.fonts[FONT_ID] = font;
+
+    sample_image = IMG_LoadTexture(state->rendererData.renderer, "resources/sample.png");
+    if (!sample_image) {
+        SDL_LogError(SDL_LOG_CATEGORY_ERROR, "Failed to load image: %s", SDL_GetError());
+        return SDL_APP_FAILURE;
+    }
+
+    /* Initialize Clay */
+    uint64_t totalMemorySize = Clay_MinMemorySize();
+    Clay_Arena clayMemory = (Clay_Arena) {
+        .memory = SDL_malloc(totalMemorySize),
+        .capacity = totalMemorySize
+    };
+
+    int width, height;
+    SDL_GetWindowSize(state->window, &width, &height);
+    Clay_Initialize(clayMemory, (Clay_Dimensions) { (float) width, (float) height }, (Clay_ErrorHandler) { HandleClayErrors });
+    Clay_SetMeasureTextFunction(SDL_MeasureText, state->rendererData.fonts);
+
+    state->demoData = ClayVideoDemo_Initialize();
+
+    *appstate = state;
+    return SDL_APP_CONTINUE;
+}
+
+SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event)
+{
+    SDL_AppResult ret_val = SDL_APP_CONTINUE;
+
+    switch (event->type) {
+        case SDL_EVENT_QUIT:
+            ret_val = SDL_APP_SUCCESS;
+            break;
+        case SDL_EVENT_KEY_UP:
+            if (event->key.scancode == SDL_SCANCODE_SPACE) {
+                show_demo = !show_demo;
+            }
+            break;
+        case SDL_EVENT_WINDOW_RESIZED:
+            Clay_SetLayoutDimensions((Clay_Dimensions) { (float) event->window.data1, (float) event->window.data2 });
+            break;
+        case SDL_EVENT_MOUSE_WHEEL:
+            Clay_UpdateScrollContainers(true, (Clay_Vector2) { event->wheel.x, event->wheel.y }, 0.01f);
+            break;
+        default:
+            break;
+    };
+
+    return ret_val;
+}
+
+SDL_AppResult SDL_AppIterate(void *appstate)
+{
+    AppState *state = appstate;
+
+    float mouse_x, mouse_y;
+
+    Uint32 buttons = SDL_GetMouseState(&mouse_x, &mouse_y);
+
+    Clay_SetPointerState(
+        (Clay_Vector2){.x = mouse_x, .y = mouse_y},
+        buttons & SDL_BUTTON_LMASK
+    );
+
+    Clay_RenderCommandArray render_commands = (show_demo
+        ? ClayVideoDemo_CreateLayout(&state->demoData)
+        : ClayImageSample_CreateLayout()
+    );
+
+    SDL_SetRenderDrawColor(state->rendererData.renderer, 0, 0, 0, 255);
+    SDL_RenderClear(state->rendererData.renderer);
+
+    SDL_Clay_RenderClayCommands(&state->rendererData, &render_commands);
+
+    SDL_RenderPresent(state->rendererData.renderer);
+
+    return SDL_APP_CONTINUE;
+}
+
+void SDL_AppQuit(void *appstate, SDL_AppResult result)
+{
+    (void) result;
+
+    if (result != SDL_APP_SUCCESS) {
+        SDL_LogError(SDL_LOG_CATEGORY_ERROR, "Application failed to run");
+    }
+
+    AppState *state = appstate;
+
+    if (sample_image) {
+        SDL_DestroyTexture(sample_image);
+    }
+
+    if (state) {
+        if (state->rendererData.renderer)
+            SDL_DestroyRenderer(state->rendererData.renderer);
+
+        if (state->window)
+            SDL_DestroyWindow(state->window);
+
+        if (state->rendererData.fonts) {
+            for(size_t i = 0; i < sizeof(state->rendererData.fonts) / sizeof(*state->rendererData.fonts); i++) {
+                TTF_CloseFont(state->rendererData.fonts[i]);
+            }
+
+            SDL_free(state->rendererData.fonts);
         }
+
+        if (state->rendererData.textEngine)
+            TTF_DestroyRendererTextEngine(state->rendererData.textEngine);
+
+        SDL_free(state);
     }
 
-    /* Main render loop */
-    done = 0;
-
-#ifdef SDL_PLATFORM_EMSCRIPTEN
-    emscripten_set_main_loop(loop, 0, 1);
-#else
-    while (!done) {
-        loop();
-    }
-#endif
-    return_code = 0;
-quit:
-    SDL_DestroyRenderer(renderer);
-    SDL_DestroyWindow(window);
-    SDL_Quit();
-    return return_code;
+    TTF_Quit();
 }
